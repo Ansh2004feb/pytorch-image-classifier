@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>🤖 PyTorch Image Classifier</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 32px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 15px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            background: #f8f9ff;
+            transition: all 0.3s;
+        }
+        .upload-area:hover {
+            background: #f0f2ff;
+        }
+        .upload-icon {
+            font-size: 48px;
+            display: block;
+            margin-bottom: 10px;
+        }
+        #imagePreview {
+            max-width: 100%;
+            max-height: 300px;
+            margin: 20px 0;
+            display: none;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        .analyze-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            border-radius: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            margin: 20px 0;
+            transition: all 0.3s;
+        }
+        .analyze-btn:hover {
+            background: #5a6fd8;
+            transform: translateY(-2px);
+        }
+        .analyze-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9ff;
+            border-radius: 15px;
+            display: none;
+        }
+        .prediction-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 10px;
+            background: white;
+            border-radius: 8px;
+        }
+        .class-name {
+            flex: 1;
+            font-weight: 500;
+        }
+        .confidence-bar {
+            width: 200px;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 0 15px;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 10px;
+            transition: width 0.3s;
+        }
+        .confidence-value {
+            min-width: 60px;
+            font-weight: bold;
+            color: #667eea;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+            display: none;
+        }
+        .error {
+            color: #e74c3c;
+            padding: 10px;
+            background: #fde8e7;
+            border-radius: 5px;
+            margin: 10px 0;
+            display: none;
+        }
+        .footer {
+            margin-top: 30px;
+            text-align: center;
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 PyTorch Image Classifier</h1>
+        <p class="subtitle">Upload any image - AI will tell you what's in it!</p>
+        
+        <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+            <span class="upload-icon">📸</span>
+            <p>Click to upload or drag & drop</p>
+            <p style="color: #666; font-size: 14px;">JPG, PNG (Max 10MB)</p>
+            <input type="file" id="fileInput" accept="image/*" style="display: none;">
+        </div>
+        
+        <img id="imagePreview" src="#" alt="Preview">
+        
+        <button class="analyze-btn" onclick="analyzeImage()" id="analyzeBtn">🔍 Analyze Image</button>
+        
+        <div class="loading" id="loading">
+            <p>🤔 AI is thinking... (this may take 5-10 seconds first time)</p>
+        </div>
+        
+        <div class="error" id="error"></div>
+        
+        <div class="results" id="results">
+            <h3>📊 Top 5 Predictions:</h3>
+            <div id="predictions"></div>
+        </div>
+        
+        <div class="footer">
+            <p>Built with PyTorch + FastAPI | JTP System Engineer Application</p>
+            <p>by Ansh Goel</p>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const imagePreview = document.getElementById('imagePreview');
+        const loading = document.getElementById('loading');
+        const results = document.getElementById('results');
+        const predictionsDiv = document.getElementById('predictions');
+        const errorDiv = document.getElementById('error');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function() {
+                    imagePreview.src = reader.result;
+                    imagePreview.style.display = 'block';
+                    results.style.display = 'none';
+                    errorDiv.style.display = 'none';
+                }
+                reader.readAsDataURL(file);
+            }
+        });
+
+        async function analyzeImage() {
+            const file = fileInput.files[0];
+            if (!file) {
+                showError('Please select an image first!');
+                return;
+            }
+
+            loading.style.display = 'block';
+            analyzeBtn.disabled = true;
+            
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    displayPredictions(data.predictions);
+                } else {
+                    showError(data.error || 'Prediction failed');
+                }
+            } catch (err) {
+                showError('Cannot connect to server. Is it running?');
+            }
+            
+            loading.style.display = 'none';
+            analyzeBtn.disabled = false;
+        }
+function displayPredictions(predictions) {
+    const predictionsDiv = document.getElementById('predictions');
+    predictionsDiv.innerHTML = '';
+    
+    predictions.forEach((pred, index) => {
+        const item = document.createElement('div');
+        item.className = 'prediction-item';
+        
+        // Choose color based on confidence
+        let color = '#ef4444'; // red for low
+        if (pred.confidence > 75) color = '#10b981'; // green for high
+        else if (pred.confidence > 40) color = '#f59e0b'; // orange for medium
+        
+        // Extract emoji from class string (if exists)
+        let displayText = pred.class;
+        
+        item.innerHTML = `
+            <span class="class-name">${displayText}</span>
+            <div class="confidence-bar">
+                <div class="confidence-fill" style="width: ${pred.confidence}%; background: ${color};"></div>
+            </div>
+            <span class="confidence-value" style="color: ${color};">${pred.confidence}%</span>
+        `;
+        
+        predictionsDiv.appendChild(item);
+    });
+    
+    // Show results div
+    document.getElementById('results').style.display = 'block';
+}
+</script>
+</body>
+</html>
